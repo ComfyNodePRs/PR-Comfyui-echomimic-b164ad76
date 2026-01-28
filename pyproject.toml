@@ -13,3 +13,7 @@ Repository = "https://github.com/lieding/Comfyui-echomimic.git"
 PublisherId = "LD"
 DisplayName = "ComfyUI_EchoMimic"
 Icon = ""
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["echomimic_v3", "configs", "Wan2.1-Fun-V1.1-1.3B-InP"]
