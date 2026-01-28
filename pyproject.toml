@@ -3,13 +3,14 @@ name = "echomimic"
 description = "you can using EchoMimic v1,v2,v3 version in comfyui,please using pip install install miss module"
 version = "3.0.0"
 license = { file = "LICENSE" }
+exclude=["configs", "echomimic_v3", "Wan2.1-Fun-V1.1-1.3B-InP"]
 dependencies = ["ffmpeg-python", "moviepy", "av","omegaconf","opencv-python","tqdm","torch","torchvision","torchaudio","transformers","diffusers","einops", "flash-attn", "librosa", "pyloudnorm"]
 
 [project.urls]
-Repository = "https://github.com/smthemex/ComfyUI_EchoMimic"
+Repository = "https://github.com/lieding/Comfyui-echomimic.git"
 #  Used by Comfy Registry https://comfyregistry.org
 
 [tool.comfy]
-PublisherId = "smthemex"
+PublisherId = "LD"
 DisplayName = "ComfyUI_EchoMimic"
 Icon = ""
