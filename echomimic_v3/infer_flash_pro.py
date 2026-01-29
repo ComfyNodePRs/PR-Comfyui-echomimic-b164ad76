@@ -416,6 +416,7 @@ def infer_flash(pipeline,audio_embeds,prompt_embeds,negative_prompt_embeds,clip_
         # Save temporary video
         tmp_video_path = os.path.join(folder_paths.output_directory, f"{audio_file_prefix}_tmp.mp4")
         pli_list=save_videos_grid(sample[:,:,:video_length_actual], tmp_video_path, fps=fps)
+        pipeline.transformer.compile()
         
         # # Add audio to video
         # video_clip = VideoFileClip(tmp_video_path)
