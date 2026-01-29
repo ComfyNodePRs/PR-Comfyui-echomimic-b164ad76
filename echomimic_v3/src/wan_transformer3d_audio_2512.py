@@ -19,12 +19,11 @@ from diffusers.models.modeling_utils import ModelMixin
 from diffusers.utils import is_torch_version, logging
 from torch import nn
 
-from .dist import (get_sequence_parallel_rank,
-                    get_sequence_parallel_world_size, get_sp_group,
-                    xFuserLongContextAttention)
-from .dist.wan_xfuser import usp_attn_forward
-from .cache_utils import TeaCache
-from .wan_camera_adapter import SimpleAdapter
+# from .dist import (get_sequence_parallel_rank,
+#                     get_sequence_parallel_world_size, get_sp_group,
+#                     xFuserLongContextAttention)
+#from .dist.wan_xfuser import usp_attn_forward
+#from .cache_utils import TeaCache
 
 
 from einops import rearrange
@@ -42,6 +41,51 @@ try:
 except ModuleNotFoundError:
     FLASH_ATTN_2_AVAILABLE = False
 
+try:
+    from sageattention import sageattn
+    SAGE_ENABLED = True
+    from sageattention import sageattn
+except ModuleNotFoundError:
+    SAGE_ENABLED = False
+    print("sageattention not enabled")
+
+class SimpleAdapter(nn.Module):
+    def __init__(self, in_dim, out_dim, kernel_size, stride, num_residual_blocks=1):
+        super(SimpleAdapter, self).__init__()
+        
+        # Pixel Unshuffle: reduce spatial dimensions by a factor of 8
+        self.pixel_unshuffle = nn.PixelUnshuffle(downscale_factor=8)
+        
+        # Convolution: reduce spatial dimensions by a factor
+        #  of 2 (without overlap)
+        self.conv = nn.Conv2d(in_dim * 64, out_dim, kernel_size=kernel_size, stride=stride, padding=0)
+        
+        # Residual blocks for feature extraction
+        self.residual_blocks = nn.Sequential(
+            *[ResidualBlock(out_dim) for _ in range(num_residual_blocks)]
+        )
+
+    def forward(self, x):
+        # Reshape to merge the frame dimension into batch
+        bs, c, f, h, w = x.size()
+        x = x.permute(0, 2, 1, 3, 4).contiguous().view(bs * f, c, h, w)
+        
+        # Pixel Unshuffle operation
+        x_unshuffled = self.pixel_unshuffle(x)
+        
+        # Convolution operation
+        x_conv = self.conv(x_unshuffled)
+        
+        # Feature extraction with residual blocks
+        out = self.residual_blocks(x_conv)
+        
+        # Reshape to restore original bf dimension
+        out = out.view(bs, f, out.size(1), out.size(2), out.size(3))
+        
+        # Permute dimensions to reorder (if needed), e.g., swap channels and feature frames
+        out = out.permute(0, 2, 1, 3, 4)
+
+        return out
 
 class BlockGPUManager:
     def __init__(self, device="cuda",block_group_size=1 ):
@@ -373,8 +417,11 @@ def attention(
         k = k.transpose(1, 2)
         v = v.transpose(1, 2)
 
-        out = torch.nn.functional.scaled_dot_product_attention(
-            q, k, v, attn_mask=attn_mask, is_causal=causal, dropout_p=dropout_p)
+        if SAGE_ENABLED:
+            out = sageattn(q, k, v, attn_mask=attn_mask, is_causal=causal, dropout_p=dropout_p)
+        else:
+            out = torch.nn.functional.scaled_dot_product_attention(
+                q, k, v, attn_mask=attn_mask, is_causal=causal, dropout_p=dropout_p)
 
         out = out.transpose(1, 2).contiguous()
     return out
@@ -516,8 +563,11 @@ def audio_attention(
         k = k.transpose(1, 2)
         v = v.transpose(1, 2)
 
-        out = torch.nn.functional.scaled_dot_product_attention(
-            q, k, v, attn_mask=attn_mask, is_causal=causal, dropout_p=dropout_p)
+        if SAGE_ENABLED:
+            out = sageattn(q, k, v, attn_mask=attn_mask, is_causal=causal, dropout_p=dropout_p)
+        else:
+            out = torch.nn.functional.scaled_dot_product_attention(
+                q, k, v, attn_mask=attn_mask, is_causal=causal, dropout_p=dropout_p)
 
         out = out.transpose(1, 2).contiguous()
     return out
@@ -566,8 +616,11 @@ def audio_mask_attention(
         k = k.transpose(1, 2) 
         v = v.transpose(1, 2)
 
-        out = torch.nn.functional.scaled_dot_product_attention(
-            q, k, v, attn_mask=attn_mask, is_causal=causal, dropout_p=dropout_p)
+        if SAGE_ENABLED:
+            out = sageattn(q, k, v, attn_mask=attn_mask, is_causal=causal, dropout_p=dropout_p)
+        else:
+            out = torch.nn.functional.scaled_dot_product_attention(
+                q, k, v, attn_mask=attn_mask, is_causal=causal, dropout_p=dropout_p)
         out = out.transpose(1, 2).contiguous()
     return out
 
@@ -1264,9 +1317,10 @@ class WanTransformerAudioMask3DModel(ModelMixin, ConfigMixin, FromOriginalModelM
         num_skip_start_steps: int = 0,
         offload: bool = True
     ):
-        self.teacache = TeaCache(
-            coefficients, num_steps, rel_l1_thresh=rel_l1_thresh, num_skip_start_steps=num_skip_start_steps, offload=offload
-        )
+        pass
+        # self.teacache = TeaCache(
+        #     coefficients, num_steps, rel_l1_thresh=rel_l1_thresh, num_skip_start_steps=num_skip_start_steps, offload=offload
+        # )
 
     def disable_teacache(self):
         self.teacache = None
@@ -1299,11 +1353,12 @@ class WanTransformerAudioMask3DModel(ModelMixin, ConfigMixin, FromOriginalModelM
         ).to(device)
 
     def enable_multi_gpus_inference(self,):
-        self.sp_world_size = get_sequence_parallel_world_size()
-        self.sp_world_rank = get_sequence_parallel_rank()
+        #self.sp_world_size = get_sequence_parallel_world_size()
+        #self.sp_world_rank = get_sequence_parallel_rank()
         for block in self.blocks:
-            block.self_attn.forward = types.MethodType(
-                usp_attn_forward, block.self_attn)
+            # block.self_attn.forward = types.MethodType(
+            #     usp_attn_forward, block.self_attn)
+            pass
 
     def _set_gradient_checkpointing(self, module, value=False):
         self.gradient_checkpointing = value
@@ -1532,7 +1587,8 @@ class WanTransformerAudioMask3DModel(ModelMixin, ConfigMixin, FromOriginalModelM
                     x = block(x, **kwargs)
 
         if self.sp_world_size > 1:
-            x = get_sp_group().all_gather(x, dim=1)
+            #x = get_sp_group().all_gather(x, dim=1)
+            pass
 
         if self.ref_conv is not None and full_ref is not None:
             full_ref_length = full_ref.size(1)

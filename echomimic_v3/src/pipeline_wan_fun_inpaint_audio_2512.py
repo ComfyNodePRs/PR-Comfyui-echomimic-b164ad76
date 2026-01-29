@@ -24,8 +24,6 @@ import torch.nn.functional as F
 from .wan_text_encoder import WanT5EncoderModel
 from .wan_vae import AutoencoderKLWan
 from .wan_image_encoder import CLIPModel
-                              
-from .wan_transformer3d_audio_2512 import WanTransformerAudioMask3DModel
 
 from .fm_solvers import (FlowDPMSolverMultistepScheduler,
                                 get_sampling_sigmas)

@@ -12,5 +12,4 @@ diffusers
 einops
 librosa
 pyloudnorm
-flash-attn
 numpy==2.1

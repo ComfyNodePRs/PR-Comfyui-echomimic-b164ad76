@@ -316,9 +316,10 @@ class Echo_Sampler:
         frame_rate = float(emb.get("fps"))
         if not lowvram and version!="V3":  # for upsacle ,need  VR
             model.to("cpu")
+        video = load_images(output_video)
         gc.collect()
         torch.cuda.empty_cache()
-        return (load_images(output_video) , frame_rate)
+        return ( video, frame_rate)
 
 
 
